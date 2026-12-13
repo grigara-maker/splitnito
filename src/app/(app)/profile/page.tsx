@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 
+import { McpTokens } from "@/components/app/mcp-tokens";
 import { ProfileForm } from "@/components/app/profile-form";
+import { getSiteUrl } from "@/lib/site";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function ProfilePage() {
@@ -28,11 +30,19 @@ export default async function ProfilePage() {
     redirect("/company");
   }
 
-  const { data: company } = await supabase
-    .from("companies")
-    .select("name, invite_code")
-    .eq("id", profile.company_id)
-    .maybeSingle();
+  const [{ data: company }, { data: tokens }] = await Promise.all([
+    supabase
+      .from("companies")
+      .select("name, invite_code")
+      .eq("id", profile.company_id)
+      .maybeSingle(),
+    supabase
+      .from("api_tokens")
+      .select("id, name, token_prefix, created_at, last_used_at")
+      .eq("user_id", user.id)
+      .is("revoked_at", null)
+      .order("created_at", { ascending: false }),
+  ]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -51,6 +61,9 @@ export default async function ProfilePage() {
         inviteCode={company?.invite_code ?? "—"}
         companyName={company?.name ?? "—"}
       />
+      <div className="max-w-lg">
+        <McpTokens tokens={tokens ?? []} mcpUrl={`${getSiteUrl()}/api/mcp`} />
+      </div>
     </div>
   );
 }
