@@ -8,8 +8,15 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
-import { AlertTriangle, Plus, Trash2, Upload } from "lucide-react";
+import {
+  AlertTriangle,
+  ClipboardPaste,
+  Plus,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { ThinkingOrb } from "thinking-orbs";
 
@@ -34,6 +41,29 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 const initial: ActionState = {};
+
+const noopSubscribe = () => () => {};
+
+function namedClipboardFile(blob: Blob, type: string): File {
+  const ext = type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+  return new File([blob], `schranka-${Date.now()}.${ext}`, { type });
+}
+
+/** První obrázek ze schránky (zkopírovaná fotka i soubor z Finderu). */
+function clipboardImage(data: DataTransfer): File | null {
+  for (const item of Array.from(data.items)) {
+    if (item.kind !== "file") continue;
+    const file = item.getAsFile();
+    if (!file) continue;
+    const isImage = file.type.startsWith("image/");
+    if (!isImage && file.type !== "application/pdf") continue;
+    // Prohlížeče pojmenují vloženou fotku „image.png“ — dáme jí unikátní jméno.
+    return isImage && /^image\.\w+$/i.test(file.name)
+      ? namedClipboardFile(file, file.type)
+      : file;
+  }
+  return null;
+}
 
 function ReceiptAnalysisStatus({ active }: { active: boolean }) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -268,7 +298,15 @@ export function ReceiptForm({
   const [analysisAnimationActive, setAnalysisAnimationActive] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [ocrWarning, setOcrWarning] = useState<string | null>(null);
+  // Tlačítko ukážeme jen tam, kde prohlížeč umí číst obrázky ze schránky.
+  const clipboardReadable = useSyncExternalStore(
+    noopSubscribe,
+    () => typeof navigator.clipboard?.read === "function",
+    () => false
+  );
   const fileRef = useRef<HTMLInputElement>(null);
+  const busyRef = useRef(false);
+  const handleFileRef = useRef<(file: File) => Promise<void>>(async () => {});
   const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
 
@@ -394,6 +432,8 @@ export function ReceiptForm({
   }
 
   async function handleFile(file: File) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setUploadError(null);
     setOcrWarning(null);
     setAnalysisAnimationActive(false);
@@ -467,12 +507,65 @@ export function ReceiptForm({
     } finally {
       setAnalysisAnimationActive(false);
       setOcrLoading(false);
+      busyRef.current = false;
       if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+  useEffect(() => {
+    handleFileRef.current = handleFile;
+  });
+
+  // Ctrl/⌘+V s obrázkem kdekoli na stránce → doklad. Text se vkládá normálně.
+  useEffect(() => {
+    function onPaste(e: ClipboardEvent) {
+      const form = formRef.current;
+      if (!form || !e.clipboardData) return;
+
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target || !form.contains(target)) {
+        // Vložení mimo formulář patří jinému formuláři, nebo otevřenému dialogu.
+        if (target?.closest("[data-receipt-form]")) return;
+        const dialog = document.querySelector('[role="dialog"]');
+        if (dialog && !dialog.contains(form)) return;
+      }
+
+      const file = clipboardImage(e.clipboardData);
+      if (!file) return;
+      e.preventDefault();
+      void handleFileRef.current(file);
+    }
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, []);
+
+  async function pasteFromClipboard() {
+    setUploadError(null);
+    try {
+      const entries = await navigator.clipboard.read();
+      for (const entry of entries) {
+        const type = entry.types.find((t) => t.startsWith("image/"));
+        if (!type) continue;
+        const blob = await entry.getType(type);
+        await handleFile(namedClipboardFile(blob, type));
+        return;
+      }
+      setUploadError("Ve schránce není žádný obrázek. Zkopírujte fotku účtenky.");
+    } catch (err) {
+      setUploadError(
+        err instanceof DOMException && err.name === "NotAllowedError"
+          ? "Prohlížeč nepovolil přístup ke schránce. Zkuste Ctrl/⌘+V."
+          : "Ze schránky se nepodařilo načíst obrázek. Zkuste Ctrl/⌘+V."
+      );
     }
   }
 
   return (
-    <form ref={formRef} action={formAction} className="flex min-w-0 flex-col gap-4">
+    <form
+      ref={formRef}
+      action={formAction}
+      data-receipt-form=""
+      className="flex min-w-0 flex-col gap-4"
+    >
       <input type="hidden" name="eventId" value={eventId} />
       <input type="hidden" name="category" value={category} />
       {initialReceipt ? (
@@ -515,6 +608,20 @@ export function ReceiptForm({
               </>
             )}
           </Button>
+          {clipboardReadable ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={ocrLoading}
+              onClick={() => {
+                void fetch("/api/ocr", { method: "GET" }).catch(() => {});
+                void pasteFromClipboard();
+              }}
+            >
+              <ClipboardPaste />
+              Vložit ze schránky
+            </Button>
+          ) : null}
           {imageUploading ? (
             <span className="text-xs text-muted-foreground">
               Fotka se nahrává…
@@ -524,7 +631,8 @@ export function ReceiptForm({
           ) : null}
         </div>
         <p className="text-xs text-muted-foreground">
-          Doklad automaticky přečte AI (Google Gemini). Výsledek před uložením
+          Zkopírovanou fotku můžete vložit i zkratkou Ctrl/⌘+V. Doklad
+          automaticky přečte AI (Google Gemini). Výsledek před uložením
           zkontrolujte, případně vyplňte ručně.
         </p>
         {uploadError ? (
