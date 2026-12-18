@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import {
   Building2,
   CalendarDays,
+  HandCoins,
   History,
   LogOut,
   Receipt,
@@ -76,6 +77,20 @@ export function AppNav({
           >
             <CalendarDays />
             <span className="hidden sm:inline">Akce</span>
+          </LoadingLink>
+
+          <LoadingLink
+            href="/settle"
+            spinner="sm"
+            className={cn(
+              buttonVariants({
+                variant: pathname.startsWith("/settle") ? "secondary" : "ghost",
+                size: "sm",
+              })
+            )}
+          >
+            <HandCoins />
+            <span className="hidden sm:inline">Vyrovnání</span>
           </LoadingLink>
 
           <LoadingLink

@@ -45,6 +45,7 @@ export async function updateSession(request: NextRequest) {
       path.startsWith("/events") ||
       path.startsWith("/history") ||
       path.startsWith("/archive") ||
+      path.startsWith("/settle") ||
       path.startsWith("/onboarding") ||
       path.startsWith("/api/");
 

@@ -109,8 +109,9 @@ export async function getPublicPaymentAction(
       ? transfer.status !== "pending"
       : transfer.status === "confirmed";
 
-  const blockedReason =
-    payload.action === "receive" && transfer.status === "pending"
+  const blockedReason = transfer.batchId
+    ? "Tato platba je součástí hromadného vyrovnání — potvrďte ji po přihlášení v sekci Vyrovnání."
+    : payload.action === "receive" && transfer.status === "pending"
       ? "Plátce zatím neoznačil platbu jako odeslanou."
       : null;
 
@@ -150,6 +151,13 @@ export async function submitPublicPaymentAction(
   if (!loaded) return { error: INVALID.message };
 
   const { admin, payload, settlementId, summary, transfer } = loaded;
+
+  if (transfer.batchId) {
+    return {
+      error:
+        "Tato platba je součástí hromadného vyrovnání — potvrďte ji po přihlášení v sekci Vyrovnání.",
+    };
+  }
 
   if (payload.action === "pay") {
     if (transfer.status === "confirmed") {

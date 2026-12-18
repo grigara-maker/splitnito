@@ -630,6 +630,21 @@ export async function deleteEventAction(eventId: string): Promise<ActionState> {
     return { error: "Akce nenalezena." };
   }
 
+  const { data: settlementRow } = await supabase
+    .from("settlements")
+    .select("summary_data")
+    .eq("event_id", eventId)
+    .maybeSingle();
+  if (settlementRow?.summary_data) {
+    const summary = normalizeSettlementSummary(settlementRow.summary_data);
+    if (summary.transfers.some((t) => t.batchId && t.status === "sent")) {
+      return {
+        error:
+          "Akce je v rozpracovaném hromadném vyrovnání. Nejdřív ho dokončete nebo zrušte v sekci Vyrovnání.",
+      };
+    }
+  }
+
   const { data: receipts } = await supabase
     .from("receipts")
     .select("image_url")
@@ -692,6 +707,12 @@ export async function reopenEventAction(eventId: string): Promise<ActionState> {
           "Vyúčtování je už kompletně zaplacené a nelze ho znovu otevřít.",
       };
     }
+    if (summary.transfers.some((t) => t.batchId)) {
+      return {
+        error:
+          "Část plateb je zahrnutá v hromadném vyrovnání. Nejdřív ho zrušte v sekci Vyrovnání, pak lze akci obnovit.",
+      };
+    }
   }
 
   await supabase.from("settlements").delete().eq("event_id", eventId);
@@ -730,6 +751,10 @@ export async function confirmPaymentAction(
 
   if (!transfer) {
     return { error: "Platba nenalezena." };
+  }
+
+  if (transfer.batchId) {
+    return { error: "Tato platba je součástí hromadného vyrovnání — potvrzuje se v sekci Vyrovnání." };
   }
 
   // QR platby jen mezi uživateli — potvrzuje příjemce
@@ -798,6 +823,10 @@ export async function markPaymentSentAction(
 
   if (!transfer) {
     return { error: "Platba nenalezena." };
+  }
+
+  if (transfer.batchId) {
+    return { error: "Tato platba je součástí hromadného vyrovnání — potvrzuje se v sekci Vyrovnání." };
   }
 
   if (transfer.fromUserId !== user.id) {

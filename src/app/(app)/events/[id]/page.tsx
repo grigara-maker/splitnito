@@ -4,7 +4,10 @@ import { EventHeaderMenu } from "@/components/app/event-header-menu";
 import { ReceiptsOverview } from "@/components/app/receipts-overview";
 import { RevenueForm } from "@/components/app/revenue-form";
 import { RevenuesOverview } from "@/components/app/revenues-overview";
-import { SettlementView } from "@/components/app/settlement-view";
+import {
+  SettlementView,
+  type TransferBatchInfo,
+} from "@/components/app/settlement-view";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -19,6 +22,7 @@ import {
   normalizeSettlementSummary,
   type SettlementSummary,
 } from "@/lib/settlement";
+import { normalizeBulkItems } from "@/lib/bulk-settlement";
 import { normalizeReceiptCategory } from "@/lib/receipt-category";
 import { createClient } from "@/lib/supabase/server";
 
@@ -122,6 +126,31 @@ export default async function EventPage({
   let settlement: SettlementSummary | null = null;
   if (settlementResult.data?.summary_data) {
     settlement = normalizeSettlementSummary(settlementResult.data.summary_data);
+  }
+
+  const batchIds = [
+    ...new Set(
+      (settlement?.transfers ?? [])
+        .map((t) => t.batchId)
+        .filter((id): id is string => Boolean(id))
+    ),
+  ];
+  const batches: Record<string, TransferBatchInfo> = {};
+  if (batchIds.length > 0) {
+    const { data: rows } = await supabase
+      .from("bulk_payments")
+      .select("id, status, amount, from_name, to_name, items")
+      .in("id", batchIds);
+    for (const row of rows ?? []) {
+      batches[row.id] = {
+        status: row.status,
+        amount: Number(row.amount),
+        fromName: row.from_name,
+        toName: row.to_name,
+        eventCount: new Set(normalizeBulkItems(row.items).map((i) => i.eventId))
+          .size,
+      };
+    }
   }
 
   const waitingPayment = Boolean(
@@ -252,6 +281,7 @@ export default async function EventPage({
             notifyEmails={event.notify_emails !== false}
             emailAvailable={emailAvailable}
             canManageEmails={isCompanyAdmin}
+            batches={batches}
           />
         </section>
       ) : null}

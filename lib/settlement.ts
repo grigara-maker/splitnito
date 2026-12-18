@@ -21,6 +21,8 @@ export type SettlementTransfer = {
   toIban: string | null;
   amount: number;
   status: PaymentStatus;
+  /** Převod je součástí hromadného vyrovnání (bulk_payments.id) */
+  batchId?: string | null;
 };
 
 export type SettlementSummary = {
@@ -181,6 +183,7 @@ export function normalizeSettlementSummary(raw: unknown): SettlementSummary {
         : t.status === "sent"
           ? "sent"
           : "pending",
+    batchId: t.batchId ? String(t.batchId) : null,
   }));
 
   const members: SettlementMember[] = (data.members ?? []).map((m) => {

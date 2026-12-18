@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { HandCoins, Plus } from "lucide-react";
 
 import { CreateEventForm } from "@/components/app/create-event-form";
 import { EventCards } from "@/components/app/event-cards";
@@ -12,12 +12,16 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { getAppSession } from "@/lib/auth/session";
-import { isEventOngoing } from "@/lib/settlement";
+import { collectOpenTransfers } from "@/lib/bulk-settlement";
+import {
+  isEventOngoing,
+  normalizeSettlementSummary,
+} from "@/lib/settlement";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 
 export default async function DashboardPage() {
-  const { profile } = await getAppSession();
+  const { userId, profile } = await getAppSession();
   const supabase = await createClient();
 
   const { data: allEvents, error: eventsError } = await supabase
@@ -35,22 +39,41 @@ export default async function DashboardPage() {
     .map((e) => e.id);
 
   const allPaidByEvent = new Map<string, boolean>();
+  const openSettlements: Parameters<typeof collectOpenTransfers>[0] = [];
   if (closedIds.length > 0) {
     const { data: settlements } = await supabase
       .from("settlements")
-      .select("event_id, all_paid:summary_data->>allPaid")
+      .select("id, event_id, closed_at, summary_data")
       .in("event_id", closedIds);
 
     for (const row of settlements ?? []) {
-      const raw = (row as { event_id: string; all_paid: string | null })
-        .all_paid;
-      allPaidByEvent.set(row.event_id, raw === "true");
+      const summary = normalizeSettlementSummary(row.summary_data);
+      allPaidByEvent.set(row.event_id, summary.allPaid);
+      if (!summary.allPaid) {
+        openSettlements.push({
+          settlementId: row.id,
+          eventId: row.event_id,
+          eventName: "",
+          closedAt: row.closed_at,
+          summary,
+        });
+      }
     }
   }
 
   const events = (allEvents ?? []).filter((e) =>
     isEventOngoing(e.status, allPaidByEvent.get(e.id))
   );
+
+  // Kolik mám otevřených plateb a s kolika lidmi — nabídka hromadného vyrovnání
+  const myOpen =
+    profile.role === "member"
+      ? collectOpenTransfers(openSettlements).filter(
+          (o) =>
+            o.transfer.fromUserId === userId || o.transfer.toUserId === userId
+        )
+      : [];
+  const myOpenEvents = new Set(myOpen.map((o) => o.eventId)).size;
 
   const eventIds = events.map((e) => e.id);
   const totals = new Map<string, number>();
@@ -81,6 +104,27 @@ export default async function DashboardPage() {
           </p>
         </div>
       </div>
+
+      {myOpenEvents >= 2 ? (
+        <LoadingLink
+          href="/settle"
+          layout="block"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-accent/40 p-4 ring-1 ring-primary/20 transition hover:ring-primary/40"
+        >
+          <span>
+            <span className="block font-medium text-foreground">
+              Máte otevřené platby ve {myOpenEvents} akcích
+            </span>
+            <span className="block text-sm text-muted-foreground">
+              Vyrovnejte je jednou platbou — vzájemné dluhy se započtou.
+            </span>
+          </span>
+          <span className={cn(buttonVariants({ size: "sm" }))}>
+            <HandCoins />
+            Vyrovnat najednou
+          </span>
+        </LoadingLink>
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
         <section className="flex flex-col gap-4">

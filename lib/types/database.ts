@@ -251,6 +251,47 @@ export type Database = {
           },
         ];
       };
+      bulk_payments: {
+        Row: {
+          id: string;
+          company_id: string;
+          from_user_id: string | null;
+          to_user_id: string | null;
+          from_name: string;
+          to_name: string;
+          to_iban: string | null;
+          amount: number;
+          items: Json;
+          status: "sent" | "confirmed" | "cancelled";
+          created_at: string;
+          confirmed_at: string | null;
+          cancelled_at: string | null;
+          cancelled_by: string | null;
+        };
+        Insert: {
+          id?: string;
+          company_id: string;
+          from_user_id?: string | null;
+          to_user_id?: string | null;
+          from_name: string;
+          to_name: string;
+          to_iban?: string | null;
+          amount: number;
+          items: Json;
+          status?: "sent" | "confirmed" | "cancelled";
+          created_at?: string;
+          confirmed_at?: string | null;
+          cancelled_at?: string | null;
+          cancelled_by?: string | null;
+        };
+        Update: {
+          status?: "sent" | "confirmed" | "cancelled";
+          confirmed_at?: string | null;
+          cancelled_at?: string | null;
+          cancelled_by?: string | null;
+        };
+        Relationships: [];
+      };
       email_notifications: {
         Row: {
           id: string;
@@ -375,6 +416,22 @@ export type Database = {
         Args: Record<string, never>;
         Returns: string;
       };
+      bulk_payment_create: {
+        Args: {
+          p_counterparty: string;
+          p_items: Json;
+          p_expected_amount: number;
+        };
+        Returns: string;
+      };
+      bulk_payment_confirm: {
+        Args: { p_id: string };
+        Returns: string[];
+      };
+      bulk_payment_cancel: {
+        Args: { p_id: string };
+        Returns: undefined;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
@@ -387,6 +444,7 @@ export type Event = Database["public"]["Tables"]["events"]["Row"];
 export type Receipt = Database["public"]["Tables"]["receipts"]["Row"];
 export type Revenue = Database["public"]["Tables"]["revenues"]["Row"];
 export type Settlement = Database["public"]["Tables"]["settlements"]["Row"];
+export type BulkPayment = Database["public"]["Tables"]["bulk_payments"]["Row"];
 export type EmailNotification =
   Database["public"]["Tables"]["email_notifications"]["Row"];
 

@@ -21,6 +21,7 @@
 - [x] 19. Archiv / historie uzavřených akcí
 - [x] 20. Polish: loading/error stavy, validace IBAN, mobile-first UI
 - [x] 21. E-mailové notifikace: QR platba, potvrzování, 24h připomínky, souhrn
+- [x] 22. Hromadné vyrovnání více akcí (zápočet, jedna QR platba) — spusť `supabase/migration_bulk_payments.sql`
 
 ## Čeká na tebe
 

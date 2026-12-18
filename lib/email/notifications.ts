@@ -559,7 +559,7 @@ export async function resendPendingNotifications(
     for (const transfer of context.summary.transfers) {
       if (transfer.status === "pending") {
         results.push(await sendPaymentRequest(admin, context, transfer, "any"));
-      } else if (transfer.status === "sent") {
+      } else if (transfer.status === "sent" && !transfer.batchId) {
         results.push(await sendPaymentReceived(admin, context, transfer, "any"));
       }
     }
@@ -599,7 +599,7 @@ export async function runReminderSweep(): Promise<ReminderSweepResult> {
         results.push(
           await sendPaymentRequest(admin, context, transfer, "reminder")
         );
-      } else if (transfer.status === "sent") {
+      } else if (transfer.status === "sent" && !transfer.batchId) {
         results.push(
           await sendPaymentReceived(admin, context, transfer, "reminder")
         );

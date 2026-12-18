@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import QRCode from "qrcode";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import {
@@ -9,9 +8,18 @@ import {
   markPaymentSentAction,
   reopenEventAction,
 } from "@/lib/actions/events";
-import { buildSpayd } from "@/lib/spayd";
 import { formatCzk } from "@/lib/iban";
 import type { SettlementSummary, SettlementTransfer } from "@/lib/settlement";
+
+export type TransferBatchInfo = {
+  status: "sent" | "confirmed" | "cancelled";
+  amount: number;
+  fromName: string;
+  toName: string;
+  eventCount: number;
+};
+import { LoadingLink } from "@/components/app/loading-link";
+import { PaymentQr } from "@/components/app/payment-qr";
 import { SettlementEmails } from "@/components/app/settlement-emails";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +34,7 @@ export function SettlementView({
   notifyEmails,
   emailAvailable,
   canManageEmails,
+  batches = {},
 }: {
   summary: SettlementSummary;
   currentUserId: string;
@@ -36,6 +45,7 @@ export function SettlementView({
   notifyEmails: boolean;
   emailAvailable: boolean;
   canManageEmails: boolean;
+  batches?: Record<string, TransferBatchInfo>;
 }) {
   const paymentMessage = `Splitnito - ${companyName} - ${eventName}`;
   const router = useRouter();
@@ -152,6 +162,7 @@ export function SettlementView({
                 currentUserId={currentUserId}
                 eventId={eventId}
                 paymentMessage={paymentMessage}
+                batch={t.batchId ? batches[t.batchId] : undefined}
                 onChanged={() => router.refresh()}
               />
             ))}
@@ -173,12 +184,14 @@ function TransferCard({
   currentUserId,
   eventId,
   paymentMessage,
+  batch,
   onChanged,
 }: {
   transfer: SettlementTransfer;
   currentUserId: string;
   eventId: string;
   paymentMessage: string;
+  batch?: TransferBatchInfo;
   onChanged: () => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -204,12 +217,23 @@ function TransferCard({
         <p className="font-medium">
           {transfer.fromName} → {transfer.toName}: {formatCzk(transfer.amount)}
         </p>
-        <Badge variant={confirmed || sent ? "secondary" : "outline"}>
-          {confirmed ? "Přijato" : sent ? "Odesláno" : "Čeká na platbu"}
-        </Badge>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {transfer.batchId ? (
+            <Badge variant="outline">Hromadně</Badge>
+          ) : null}
+          <Badge variant={confirmed || sent ? "secondary" : "outline"}>
+            {confirmed ? "Přijato" : sent ? "Odesláno" : "Čeká na platbu"}
+          </Badge>
+        </div>
       </div>
 
-      {confirmed ? (
+      {transfer.batchId ? (
+        <BatchNote
+          batch={batch}
+          confirmed={confirmed}
+          involved={isDebtor || isCreditor}
+        />
+      ) : confirmed ? (
         <p className="mt-3 text-sm text-muted-foreground">
           {isDebtor
             ? "Příjemce potvrdil, že platbu přijal."
@@ -278,8 +302,59 @@ function TransferCard({
         </p>
       )}
 
+      {!transfer.batchId && !confirmed && !sent && (isDebtor || isCreditor) ? (
+        <LoadingLink
+          href="/settle"
+          spinner="sm"
+          className="mt-3 inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline"
+        >
+          Vyrovnat s {isDebtor ? transfer.toName : transfer.fromName} za více
+          akcí najednou →
+        </LoadingLink>
+      ) : null}
+
       {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
     </li>
+  );
+}
+
+function BatchNote({
+  batch,
+  confirmed,
+  involved,
+}: {
+  batch?: TransferBatchInfo;
+  confirmed: boolean;
+  involved: boolean;
+}) {
+  const others =
+    batch && batch.eventCount > 1
+      ? ` spolu s dalšími akcemi (celkem ${batch.eventCount})`
+      : "";
+  return (
+    <div className="mt-3 rounded-lg bg-accent/40 p-3 text-sm text-muted-foreground">
+      <p>
+        {confirmed
+          ? "Uhrazeno hromadným vyrovnáním"
+          : "Zahrnuto v hromadném vyrovnání"}
+        {others}
+        {batch
+          ? `: ${batch.fromName} → ${batch.toName} ${formatCzk(batch.amount)}${
+              batch.amount === 0 ? " (čistý zápočet)" : ""
+            }.`
+          : "."}
+        {!confirmed ? " Čeká se na potvrzení příjemce." : ""}
+      </p>
+      {involved ? (
+        <LoadingLink
+          href="/settle"
+          spinner="sm"
+          className="mt-1 inline-flex font-medium text-primary underline-offset-4 hover:underline"
+        >
+          Detail vyrovnání →
+        </LoadingLink>
+      ) : null}
+    </div>
   );
 }
 
@@ -288,67 +363,6 @@ function Stat({ label, value }: { label: string; value: string }) {
     <div className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
       <p className="text-sm text-muted-foreground">{label}</p>
       <p className="mt-1 text-xl font-semibold tracking-tight">{value}</p>
-    </div>
-  );
-}
-
-function PaymentQr({
-  iban,
-  amount,
-  recipientName,
-  message,
-}: {
-  iban: string;
-  amount: number;
-  recipientName: string;
-  message: string;
-}) {
-  const [dataUrl, setDataUrl] = useState<string | null>(null);
-  const [qrError, setQrError] = useState(false);
-  const spayd = buildSpayd({ iban, amount, recipientName, message });
-
-  useEffect(() => {
-    let active = true;
-    setDataUrl(null);
-    setQrError(false);
-    void QRCode.toDataURL(spayd, { width: 200, margin: 1 })
-      .then((url) => {
-        if (active) setDataUrl(url);
-      })
-      .catch(() => {
-        if (active) setQrError(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [spayd]);
-
-  return (
-    <div className="mt-3 flex flex-col gap-2 rounded-lg bg-accent/40 p-3 sm:flex-row sm:items-center">
-      {dataUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={dataUrl}
-          alt="QR platba"
-          className="size-40 rounded-lg bg-white p-2 ring-1 ring-border"
-        />
-      ) : qrError ? (
-        <div className="flex size-40 items-center justify-center rounded-lg bg-muted p-3 text-center text-xs text-destructive">
-          QR kód se nepodařilo vytvořit.
-        </div>
-      ) : (
-        <div className="size-40 animate-pulse rounded-lg bg-muted" />
-      )}
-      <div className="text-sm text-muted-foreground">
-        <p className="mb-1 font-medium text-foreground">
-          Naskenujte QR v bankovní aplikaci.
-        </p>
-        <p className="font-mono text-xs break-all">{iban}</p>
-        <p className="mt-1">{formatCzk(amount)}</p>
-        <p className="mt-2 text-xs">
-          Zpráva: <span className="text-foreground">{message}</span>
-        </p>
-      </div>
     </div>
   );
 }
