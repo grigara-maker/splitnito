@@ -13,10 +13,7 @@ import {
 } from "@/components/ui/card";
 import { getAppSession } from "@/lib/auth/session";
 import { collectOpenTransfers } from "@/lib/bulk-settlement";
-import {
-  isEventOngoing,
-  normalizeSettlementSummary,
-} from "@/lib/settlement";
+import { isEventOngoing, normalizeSettlementSummary } from "@/lib/settlement";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 
@@ -62,7 +59,7 @@ export default async function DashboardPage() {
   }
 
   const events = (allEvents ?? []).filter((e) =>
-    isEventOngoing(e.status, allPaidByEvent.get(e.id))
+    isEventOngoing(e.status, allPaidByEvent.get(e.id)),
   );
 
   // Kolik mám otevřených plateb a s kolika lidmi — nabídka hromadného vyrovnání
@@ -70,7 +67,7 @@ export default async function DashboardPage() {
     profile.role === "member"
       ? collectOpenTransfers(openSettlements).filter(
           (o) =>
-            o.transfer.fromUserId === userId || o.transfer.toUserId === userId
+            o.transfer.fromUserId === userId || o.transfer.toUserId === userId,
         )
       : [];
   const myOpenEvents = new Set(myOpen.map((o) => o.eventId)).size;
@@ -87,7 +84,7 @@ export default async function DashboardPage() {
     for (const r of receipts ?? []) {
       totals.set(
         r.event_id,
-        (totals.get(r.event_id) ?? 0) + Number(r.total_amount)
+        (totals.get(r.event_id) ?? 0) + Number(r.total_amount),
       );
     }
   }
@@ -109,19 +106,21 @@ export default async function DashboardPage() {
         <LoadingLink
           href="/settle"
           layout="block"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-accent/40 p-4 ring-1 ring-primary/20 transition hover:ring-primary/40"
+          className="rounded-xl bg-accent/40 p-4 ring-1 ring-primary/20 transition hover:ring-primary/40"
         >
-          <span>
-            <span className="block font-medium text-foreground">
-              Máte otevřené platby ve {myOpenEvents} akcích
+          <span className="flex flex-wrap items-center justify-between gap-3">
+            <span>
+              <span className="block font-medium text-foreground">
+                Máte otevřené platby ve {myOpenEvents} akcích
+              </span>
+              <span className="block text-sm text-muted-foreground">
+                Vyrovnejte je jednou platbou — vzájemné dluhy se započtou.
+              </span>
             </span>
-            <span className="block text-sm text-muted-foreground">
-              Vyrovnejte je jednou platbou — vzájemné dluhy se započtou.
+            <span className={cn(buttonVariants({ size: "sm" }))}>
+              <HandCoins />
+              Vyrovnat najednou
             </span>
-          </span>
-          <span className={cn(buttonVariants({ size: "sm" }))}>
-            <HandCoins />
-            Vyrovnat najednou
           </span>
         </LoadingLink>
       ) : null}
