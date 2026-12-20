@@ -66,7 +66,7 @@ export function SettlementView({
             onClick={() => {
               if (
                 !confirm(
-                  "Znovu otevřít akci? Doklady půjde znovu upravovat a vyúčtování se smaže."
+                  "Znovu otevřít akci? Doklady a tržby zůstanou uložené. Současné vyúčtování včetně záznamů o platbách se smaže."
                 )
               ) {
                 return;
@@ -78,7 +78,7 @@ export function SettlementView({
               });
             }}
           >
-            Obnovit akci
+            Znovu otevřít akci
           </Button>
         ) : null}
       </div>

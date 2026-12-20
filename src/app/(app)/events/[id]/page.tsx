@@ -275,7 +275,7 @@ export default async function EventPage({
             summary={settlement}
             currentUserId={userId}
             eventId={event.id}
-            canReopen={!settlement.allPaid}
+            canReopen={isCompanyAdmin && isClosed && !settlement.allPaid}
             companyName={company?.name ?? "firma"}
             eventName={event.name}
             notifyEmails={event.notify_emails !== false}

@@ -680,6 +680,10 @@ export async function deleteEventAction(eventId: string): Promise<ActionState> {
 export async function reopenEventAction(eventId: string): Promise<ActionState> {
   const { supabase, profile } = await requireProfile();
 
+  if (profile.role !== "company") {
+    return { error: "Akci může znovu otevřít jen správce firmy." };
+  }
+
   const { data: event } = await supabase
     .from("events")
     .select("*")
@@ -693,15 +697,16 @@ export async function reopenEventAction(eventId: string): Promise<ActionState> {
     return { error: "Akce není uzavřená." };
   }
 
-  const { data: settlement } = await supabase
+  const { data: settlement, error: readError } = await supabase
     .from("settlements")
     .select("summary_data")
     .eq("event_id", eventId)
     .maybeSingle();
 
+  if (readError) return { error: readError.message };
   if (settlement?.summary_data) {
     const summary = normalizeSettlementSummary(settlement.summary_data);
-    if (summary.allPaid && summary.transfers.length > 0) {
+    if (summary.allPaid) {
       return {
         error:
           "Vyúčtování je už kompletně zaplacené a nelze ho znovu otevřít.",
@@ -715,7 +720,11 @@ export async function reopenEventAction(eventId: string): Promise<ActionState> {
     }
   }
 
-  await supabase.from("settlements").delete().eq("event_id", eventId);
+  const { error: deleteError } = await supabase
+    .from("settlements")
+    .delete()
+    .eq("event_id", eventId);
+  if (deleteError) return { error: deleteError.message };
 
   const { error } = await supabase
     .from("events")
