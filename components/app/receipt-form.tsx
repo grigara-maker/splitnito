@@ -564,6 +564,28 @@ export function ReceiptForm({
       ref={formRef}
       action={formAction}
       data-receipt-form=""
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = busyRef.current || pending ? "none" : "copy";
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        if (busyRef.current || pending) return;
+
+        const files = event.dataTransfer.files;
+        if (files.length !== 1) {
+          setUploadError("Přetáhněte vždy jen jeden soubor.");
+          return;
+        }
+        const file = files[0];
+        if (!file.type.startsWith("image/") && file.type !== "application/pdf") {
+          setUploadError("Vyberte obrázek nebo PDF.");
+          return;
+        }
+        void handleFile(file);
+      }}
       className="flex min-w-0 flex-col gap-4"
     >
       <input type="hidden" name="eventId" value={eventId} />
